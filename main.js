@@ -51,32 +51,108 @@ const surfaceVertex = `
     gl_Position = projectionMatrix * viewMatrix * p;
   }`;
 
-// Bumi: siang, malam dengan lampu kota, dan pantulan matahari di laut
+const noiseGLSL = `
+      float hash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+`;
+
+// Awan: peta awan asli yang terbawa angin, plus noise supaya tumbuh dan menipis.
+// Dipakai bersama oleh lapisan awan dan bayangannya di permukaan bumi.
+const weatherGLSL = `
+  uniform sampler2D relief; uniform vec3 sun; uniform float weather;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vSun;
+  ${noiseGLSL}
+  float cloudMap(vec2 uv, vec2 wind) {
+    float a = fract(weather / 40.0), b = fract(a + 0.5);
+    float ca = texture2D(relief, uv - wind * (a - 0.5)).b;
+    float cb = texture2D(relief, uv - wind * (b - 0.5)).b;
+    return mix(ca, cb, abs(2.0 * a - 1.0));
+  }
+  vec2 windAt(vec3 o) {
+    vec2 swirl = vec2(noise(o * 4.0 + weather * 0.02), noise(o * 4.0 + 17.0 - weather * 0.02)) - 0.5;
+    return swirl * vec2(0.11, 0.09) + vec2(0.035 * -cos(o.y * 5.0), 0.0);
+  }
+  float growth(vec3 o) {
+    return noise(o * 6.0 + weather * 0.05) * 0.6 + noise(o * 19.0 - weather * 0.08) * 0.28 + noise(o * 47.0 + weather * 0.1) * 0.12;
+  }
+  float density(float map, float grow) { return smoothstep(0.12, 0.85, map * (0.45 + 1.1 * grow)); }
+  // Arah timur dan utara di permukaan bola
+  vec3 eastAt(vec3 o) { return normalize(vec3(o.z, 0.0, -o.x) + vec3(1e-5, 0.0, 0.0)); }
+  float cosLat(vec3 o) { return max(length(o.xz), 0.08); }
+  vec2 towardSun(vec3 o) {
+    vec3 e = eastAt(o);
+    return vec2(dot(vSun, e) / (6.2832 * cosLat(o)), dot(vSun, cross(o, e)) / 3.1416);
+  }`;
+
+const weather = { value: 100 };
+const relief = { value: texture('earth_relief_clouds_4096.jpg', false) };
+relief.value.wrapS = THREE.RepeatWrapping;
+const RELIEF = 0.03; // tinggi gunung, sengaja dilebihkan supaya kelihatan
+
+// Permukaan bumi: gunung timbul dari data ketinggian, lampu kota di sisi malam
 const tilt = new THREE.Group();
 tilt.rotation.z = -0.41;
 scene.add(tilt);
 
+const reliefVertex = `
+  uniform sampler2D relief; uniform vec3 sun; uniform float lift;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vP; varying vec3 vO; varying vec3 vSun;
+  void main() {
+    vUv = uv;
+    vO = normalize(position);
+    vN = mat3(modelMatrix) * vO;
+    vSun = transpose(mat3(modelMatrix)) * sun;
+    float h = lift > 0.0 ? textureLod(relief, uv, 3.0).r * lift : 0.0;
+    vec4 p = modelMatrix * vec4(position + vO * h, 1.0);
+    vP = p.xyz;
+    gl_Position = projectionMatrix * viewMatrix * p;
+  }`;
+
 const earth = new THREE.Mesh(
-  new THREE.SphereGeometry(1, 96, 64),
+  new THREE.SphereGeometry(1, 400, 200),
   new THREE.ShaderMaterial({
     uniforms: {
       day: { value: texture('earth_atmos_2048.jpg') },
       night: { value: texture('earth_lights_2048.png') },
-      ocean: { value: texture('earth_specular_2048.jpg', false) },
+      relief, weather,
+      lift: { value: RELIEF },
       sun: { value: sun },
     },
-    vertexShader: surfaceVertex,
+    vertexShader: reliefVertex,
     fragmentShader: `
-      uniform sampler2D day, night, ocean; uniform vec3 sun;
-      varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+      uniform sampler2D day, night; uniform float lift;
+      ${weatherGLSL}
       void main() {
-        vec3 n = normalize(vN), v = normalize(cameraPosition - vP);
+        vec3 o = normalize(vO), n = normalize(vN), v = normalize(cameraPosition - vP);
         float light = dot(n, sun);
         float lit = smoothstep(-0.15, 0.3, light);
-        vec3 c = texture2D(day, vUv).rgb * (0.015 + 1.7 * max(light, 0.0));
-        c += texture2D(night, vUv).rgb * vec3(1.0, 0.75, 0.45) * 1.6 * (1.0 - lit);
+
+        // Kemiringan lereng dari data ketinggian
+        vec2 e = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+        float dx = texture2D(relief, vUv + vec2(e.x, 0.0), 1.5).r - texture2D(relief, vUv - vec2(e.x, 0.0), 1.5).r;
+        float dy = texture2D(relief, vUv + vec2(0.0, e.y), 1.5).r - texture2D(relief, vUv - vec2(0.0, e.y), 1.5).r;
+        vec3 east = eastAt(o), north = cross(o, east);
+        vec3 slope = east * dx / (12.566 * e.x * cosLat(o)) + north * dy / (6.2832 * e.y);
+        vec3 bumped = normalize(o - slope * lift * 1.5);
+        float shade = max(dot(bumped, vSun), 0.0) * smoothstep(-0.05, 0.12, light);
+
+        // Bayangan awan jatuh menjauhi matahari
+        vec2 wind = windAt(o);
+        float shadow = density(cloudMap(vUv + towardSun(o) * 0.02, wind), growth(o));
+        vec3 c = texture2D(day, vUv).rgb * (0.012 + 1.8 * shade * (1.0 - 0.55 * shadow));
+
+        // Lampu kota: tiap daerah langsung nyala begitu masuk gelap
+        float dusk = 0.02 + 0.09 * noise(o * 70.0);
+        float on = 1.0 - smoothstep(dusk - 0.012, dusk + 0.012, light);
+        c += texture2D(night, vUv).rgb * vec3(1.0, 0.74, 0.42) * 2.8 * on;
+
+        float sea = 1.0 - smoothstep(0.1, 0.4, texture2D(relief, vUv).g);
         float glint = pow(max(dot(n, normalize(sun + v)), 0.0), 90.0);
-        c += vec3(1.0, 0.9, 0.75) * glint * texture2D(ocean, vUv).r * 0.16;
+        c += vec3(1.0, 0.9, 0.75) * glint * sea * 0.16 * (1.0 - shadow);
         float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         c += vec3(0.12, 0.4, 1.0) * rim * (0.05 + lit);
         gl_FragColor = vec4(c, 1.0);
@@ -88,24 +164,29 @@ earth.rotation.y = -3.75; // mulai dari sekitar Indonesia
 tilt.add(earth);
 
 const clouds = new THREE.Mesh(
-  new THREE.SphereGeometry(1.008, 96, 64),
+  new THREE.SphereGeometry(1.02, 128, 96),
   new THREE.ShaderMaterial({
-    uniforms: { map: { value: texture('earth_clouds_1024.png') }, sun: { value: sun } },
-    vertexShader: surfaceVertex,
+    uniforms: { relief, weather, lift: { value: 0 }, sun: { value: sun } },
+    vertexShader: reliefVertex,
     fragmentShader: `
-      uniform sampler2D map; uniform vec3 sun;
-      varying vec2 vUv; varying vec3 vN; varying vec3 vP;
+      ${weatherGLSL}
       void main() {
+        vec3 o = normalize(vO);
+        vec2 wind = windAt(o);
+        float grow = growth(o);
+        float d = density(cloudMap(vUv, wind), grow);
+        // Sisi awan yang membelakangi matahari lebih gelap, jadi kelihatan tebal
+        float ahead = density(cloudMap(vUv + towardSun(o) * 0.012, wind), grow);
         float light = max(dot(normalize(vN), sun), 0.0);
-        gl_FragColor = vec4(vec3(0.01 + 1.1 * light), texture2D(map, vUv).a * 0.8);
+        float shade = clamp(1.0 - 0.9 * (ahead - d * 0.6), 0.35, 1.1);
+        gl_FragColor = vec4(vec3(0.006, 0.01, 0.02) + 1.6 * light * shade, d * 0.92);
         #include <colorspace_fragment>
       }`,
     transparent: true,
     depthWrite: false,
   }),
 );
-clouds.rotation.y = earth.rotation.y;
-tilt.add(clouds);
+earth.add(clouds);
 
 // Cahaya atmosfer di pinggiran bumi
 scene.add(new THREE.Mesh(
@@ -135,12 +216,7 @@ const sky = new THREE.Mesh(
     vertexShader: `varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       varying vec3 vD;
-      float hash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float noise(vec3 x) {
-        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
-                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
-      }
+      ${noiseGLSL}
       float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.1 + 3.7; a *= 0.5; } return s; }
       void main() {
         vec3 d = normalize(vD);
@@ -252,7 +328,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   // Kecepatan putar bumi: 0.04 = satu putaran sekitar 2,5 menit
   earth.rotation.y += dt * 0.04;
-  clouds.rotation.y += dt * 0.048;
+  weather.value += dt; // kecepatan cuaca
   if (!calm) {
     time += dt;
     stars.rotation.y += dt * 0.004;
