@@ -21,7 +21,18 @@ controls.enablePan = false;
 controls.enableZoom = false;
 controls.rotateSpeed = 0.5;
 
-const sun = new THREE.Vector3(-0.75, 0.45, 0.8).normalize();
+// Arah matahari, diatur lewat slider
+const sun = new THREE.Vector3();
+const sunAngle = document.getElementById('sun-angle');
+const sunHeight = document.getElementById('sun-height');
+function updateSun() {
+  const angle = THREE.MathUtils.degToRad(sunAngle.valueAsNumber);
+  const height = THREE.MathUtils.degToRad(sunHeight.valueAsNumber);
+  sun.set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height));
+}
+sunAngle.addEventListener('input', updateSun);
+sunHeight.addEventListener('input', updateSun);
+updateSun();
 const loader = new THREE.TextureLoader();
 function texture(name, color = true) {
   const t = loader.load(`./textures/${name}`);
@@ -239,10 +250,11 @@ const clock = new THREE.Clock();
 let time = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
+  // Kecepatan putar bumi: 0.04 = satu putaran sekitar 2,5 menit
+  earth.rotation.y += dt * 0.04;
+  clouds.rotation.y += dt * 0.048;
   if (!calm) {
     time += dt;
-    earth.rotation.y += dt * 0.09;
-    clouds.rotation.y += dt * 0.11;
     stars.rotation.y += dt * 0.004;
     stars.material.uniforms.time.value = time;
     updateMeteor(dt);
