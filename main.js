@@ -9,7 +9,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 } catch (err) {
-  document.getElementById('hint').textContent = 'Browser ini belum mendukung tampilan 3D (WebGL).';
+  document.getElementById('hint').textContent = 'This browser does not support 3D graphics (WebGL).';
   throw err;
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));

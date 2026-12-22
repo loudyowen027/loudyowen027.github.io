@@ -145,7 +145,7 @@ export function createExplorer({ camera, controls, canvas, earth, clouds, moon, 
     try { L = await prepare(); } catch {
       mapping = false;
       controls.enabled = true;
-      notice('Peta gagal dimuat. Cek koneksi internet, lalu coba lagi.');
+      notice('The map could not be loaded. Check your connection and try again.');
       return;
     }
     const at = center();
@@ -154,7 +154,7 @@ export function createExplorer({ camera, controls, canvas, earth, clouds, moon, 
     const level = Math.round(Math.log2((innerHeight * 2 * Math.PI * Math.cos(degToRad(at.lat))) / (seen * 256)));
     if (!map) {
       map = L.map('canvas-map', { zoomControl: false, minZoom: MAP_EXIT_ZOOM, worldCopyJump: true, maxBounds: [[-85.05, -Infinity], [85.05, Infinity]] });
-      L.control.zoom({ position: 'topright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map);
+      L.control.zoom({ position: 'topright', zoomInTitle: 'Zoom in', zoomOutTitle: 'Zoom out' }).addTo(map);
       L.control.scale({ imperial: false }).addTo(map);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -195,7 +195,7 @@ export function createExplorer({ camera, controls, canvas, earth, clouds, moon, 
     noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 6000);
   }
 
-  if (matchMedia('(pointer: coarse)').matches) $('hint').textContent = 'Geser untuk memutar, cubit untuk zoom, ketuk bumi untuk membuka peta.';
+  if (matchMedia('(pointer: coarse)').matches) $('hint').textContent = 'Drag to rotate, pinch to zoom, tap the Earth to open the map.';
 
   return Object.assign(state, {
     setHome(distance) {
