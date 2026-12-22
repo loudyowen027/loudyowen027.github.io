@@ -15,6 +15,25 @@
     .github { display: inline-flex; align-items: center; gap: 10px; margin-top: 28px; padding: 12px 20px; border: 1px solid #b9c6e466; border-radius: 999px; background: #02040b99; color: inherit; font-weight: 600; text-decoration: none; text-shadow: none; pointer-events: auto; transition: background .2s, border-color .2s; }
     .github:hover { background: #16223f; border-color: #b9c6e4; }
     .github:focus-visible { outline: 2px solid #8fb6ff; outline-offset: 3px; }
+    main { transition: opacity .35s, visibility .35s; }
+    .exploring main { opacity: 0; visibility: hidden; }
+    #scene.over { cursor: pointer; }
+    #tools { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 10px; z-index: 2; }
+    #tools > div { display: flex; padding: 4px; border: 1px solid #b9c6e44d; border-radius: 999px; background: #060a16cc; }
+    #tools button, #back { font: inherit; font-weight: 600; color: #dbe5fb; border: 0; border-radius: 999px; background: none; min-width: 44px; height: 44px; padding: 0 18px; cursor: pointer; }
+    #tools .zoom button { padding: 0; font-size: 1.4rem; font-weight: 400; }
+    #tools button:hover:not(:disabled, [aria-pressed=true]) { background: #1a2745; }
+    #tools button[aria-pressed=true] { background: #dbe5fb; color: #0a1020; }
+    #tools button:disabled { opacity: .35; cursor: default; }
+    #tools button:focus-visible, #back:focus-visible { outline: 2px solid #8fb6ff; outline-offset: 2px; }
+    #map { position: fixed; inset: 0; z-index: 3; background: #aad3df; opacity: 0; visibility: hidden; transition: opacity .6s, visibility .6s; }
+    .mapping #map { opacity: 1; visibility: visible; }
+    .mapping #tools { visibility: hidden; }
+    #canvas-map { position: absolute; inset: 0; font-family: inherit; }
+    #back { position: absolute; z-index: 1000; left: 16px; top: 16px; background: #0a1020; box-shadow: 0 2px 12px #0006; }
+    #back:hover { background: #1a2745; }
+    #notice { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 48px); box-sizing: border-box; padding: 10px 18px; border-radius: 12px; background: #060a16e6; z-index: 2; }
+    @media (prefers-reduced-motion: reduce) { main, #map { transition: none; } }
     @media (max-width: 760px) {
       main { left: 24px; right: 24px; top: 9vh; transform: none; max-width: none; }
       h1 { margin-bottom: 12px; }
@@ -28,12 +47,27 @@
   <canvas id="scene" aria-label="Bola dunia 3D yang berputar di luar angkasa" role="img"></canvas>
   <main>
     <h1>Halo, dunia!</h1>
-    <p id="hint">Geser bola dunianya buat lihat dari sisi lain.</p>
+    <p id="hint">Geser untuk memutar, scroll untuk zoom, klik bumi untuk membuka peta.</p>
     <a class="github" href="https://github.com/loudyowen027" target="_blank" rel="noopener">
       <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       Lihat profil GitHub
     </a>
   </main>
+  <nav id="tools" aria-label="Jelajah">
+    <div>
+      <button type="button" id="go-earth" aria-pressed="true">Bumi</button>
+      <button type="button" id="go-moon" aria-pressed="false">Bulan</button>
+    </div>
+    <div class="zoom">
+      <button type="button" id="zoom-out" aria-label="Perkecil">&minus;</button>
+      <button type="button" id="zoom-in" aria-label="Perbesar">+</button>
+    </div>
+  </nav>
+  <p id="notice" role="status" hidden></p>
+  <section id="map" aria-label="Peta">
+    <div id="canvas-map"></div>
+    <button type="button" id="back">Kembali ke bumi</button>
+  </section>
   <script type="module" src="./main.js"></script>
 </body>
 </html>

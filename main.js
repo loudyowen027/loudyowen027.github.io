@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
+import { createExplorer } from './explore.js';
 
 const canvas = document.getElementById('scene');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -14,12 +15,11 @@ try {
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 400);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.enablePan = false;
 controls.enableZoom = false;
-controls.rotateSpeed = 0.5;
 
 // Arah matahari: menyinari bumi dari kiri atas, di belakang kamera awal
 const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(80), THREE.MathUtils.degToRad(-43));
@@ -107,6 +107,7 @@ const earth = new THREE.Mesh(
   new THREE.ShaderMaterial({
     uniforms: {
       day: { value: texture('earth_atmos_2048.jpg') },
+      sharp: { value: null }, sharpMix: { value: 0 }, // versi tajam, dimuat saat di-zoom
       night: { value: texture('earth_lights_2048.png') },
       relief, weather,
       lift: { value: RELIEF },
@@ -114,7 +115,7 @@ const earth = new THREE.Mesh(
     },
     vertexShader: reliefVertex,
     fragmentShader: `
-      uniform sampler2D day, night; uniform float lift;
+      uniform sampler2D day, night, sharp; uniform float lift, sharpMix;
       ${weatherGLSL}
       void main() {
         vec3 o = normalize(vO), n = normalize(vN), v = normalize(cameraPosition - vP);
@@ -133,7 +134,9 @@ const earth = new THREE.Mesh(
         // Bayangan awan jatuh menjauhi matahari
         vec2 wind = windAt(o);
         float shadow = density(cloudMap(vUv + towardSun(o) * 0.02, wind), growth(o));
-        vec3 c = texture2D(day, vUv).rgb * (0.012 + 1.8 * shade * (1.0 - 0.55 * shadow));
+        vec3 ground = texture2D(day, vUv).rgb;
+        if (sharpMix > 0.0) ground = mix(ground, texture2D(sharp, vUv).rgb, sharpMix);
+        vec3 c = ground * (0.012 + 1.8 * shade * (1.0 - 0.55 * shadow));
 
         // Lampu kota: tiap daerah langsung nyala begitu masuk gelap
         float dusk = 0.02 + 0.09 * noise(o * 70.0);
@@ -156,9 +159,10 @@ tilt.add(earth);
 const clouds = new THREE.Mesh(
   new THREE.SphereGeometry(1.01, 128, 96),
   new THREE.ShaderMaterial({
-    uniforms: { relief, weather, lift: { value: 0 }, sun: { value: sun } },
+    uniforms: { relief, weather, lift: { value: 0 }, sun: { value: sun }, cover: { value: 0.92 } },
     vertexShader: reliefVertex,
     fragmentShader: `
+      uniform float cover;
       ${weatherGLSL}
       void main() {
         vec3 o = normalize(vO);
@@ -169,7 +173,7 @@ const clouds = new THREE.Mesh(
         float ahead = density(cloudMap(vUv + towardSun(o) * 0.012, wind), grow);
         float light = max(dot(normalize(vN), sun), 0.0);
         float shade = clamp(1.0 - 0.9 * (ahead - d * 0.6), 0.35, 1.1);
-        gl_FragColor = vec4(vec3(0.006, 0.01, 0.02) + 1.6 * light * shade, d * 0.92);
+        gl_FragColor = vec4(vec3(0.006, 0.01, 0.02) + 1.6 * light * shade, d * cover);
         #include <colorspace_fragment>
       }`,
     transparent: true,
@@ -204,20 +208,21 @@ const moonPlane = new THREE.Group();
 const moonOrbit = new THREE.Group();
 moonOrbit.rotation.y = 2.6;
 const moon = new THREE.Mesh(
-  new THREE.SphereGeometry(0.12, 48, 32),
+  new THREE.SphereGeometry(0.12, 96, 64),
   new THREE.ShaderMaterial({
-    uniforms: { map: { value: texture('moon_1024.jpg') }, sun: { value: sun } },
+    uniforms: { map: { value: texture('moon_2048.jpg') }, sun: { value: sun } },
     vertexShader: surfaceVertex,
     fragmentShader: `
       uniform sampler2D map; uniform vec3 sun; varying vec2 vUv; varying vec3 vN;
       void main() {
         float light = smoothstep(-0.03, 0.9, dot(normalize(vN), sun));
-        gl_FragColor = vec4(texture2D(map, vUv).rgb * (0.02 + 1.7 * light), 1.0);
+        gl_FragColor = vec4(texture2D(map, vUv).rgb * (0.015 + 0.95 * light), 1.0);
         #include <colorspace_fragment>
       }`,
   }),
 );
 moon.position.x = 2;
+moon.rotation.y = Math.PI; // sisi dekat bulan menghadap bumi
 moonOrbit.add(moon);
 moonPlane.add(moonOrbit);
 scene.add(moonPlane);
@@ -350,15 +355,12 @@ function resize() {
   const w = innerWidth, h = innerHeight, narrow = w <= 760;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // Geser bumi ke kanan (desktop) atau ke bawah (HP) supaya teks tetap kebaca
-  camera.setViewOffset(w, h, narrow ? 0 : -w * 0.2, narrow ? -h * 0.12 : 0, w, h);
   // Kemiringan orbit bulan: di HP lebih tegak supaya bulan tidak keluar layar
   moonPlane.rotation.z = narrow ? -1.1 : -0.5;
   const distance = Math.max(3.9, 3.5 / Math.min(camera.aspect, 1));
-  if (camera.position.lengthSq() === 0) camera.position.set(0, 0.09, 1);
-  camera.position.setLength(Math.min(distance, 8));
-  camera.updateProjectionMatrix();
+  explorer.setHome(Math.min(distance, 8));
 }
+const explorer = createExplorer({ camera, controls, canvas, earth, clouds, moon, sun, calm, texture });
 addEventListener('resize', resize);
 resize();
 
@@ -367,16 +369,17 @@ let time = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   // Kecepatan putar bumi: 0.04 = satu putaran sekitar 2,5 menit
-  earth.rotation.y += dt * 0.04;
+  if (explorer.paused) return; // peta sedang menutupi layar
+  earth.rotation.y += dt * 0.04 * explorer.drift;
   weather.value += dt; // kecepatan cuaca
-  moonOrbit.rotation.y += dt * 0.1; // satu orbit bulan sekitar 1 menit
+  moonOrbit.rotation.y += dt * 0.1 * explorer.moonDrift; // satu orbit bulan sekitar 1 menit
   if (!calm) {
     time += dt;
     stars.rotation.y += dt * 0.004;
     stars.material.uniforms.time.value = time;
     updateMeteor(dt);
   }
-  controls.update();
+  explorer.update(dt);
   sunGlow.quaternion.copy(camera.quaternion);
   renderer.render(scene, camera);
 });
