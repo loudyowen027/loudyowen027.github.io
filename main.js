@@ -21,18 +21,8 @@ controls.enablePan = false;
 controls.enableZoom = false;
 controls.rotateSpeed = 0.5;
 
-// Arah matahari, diatur lewat slider
-const sun = new THREE.Vector3();
-const sunAngle = document.getElementById('sun-angle');
-const sunHeight = document.getElementById('sun-height');
-function updateSun() {
-  const angle = THREE.MathUtils.degToRad(sunAngle.valueAsNumber);
-  const height = THREE.MathUtils.degToRad(sunHeight.valueAsNumber);
-  sun.set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height));
-}
-sunAngle.addEventListener('input', updateSun);
-sunHeight.addEventListener('input', updateSun);
-updateSun();
+// Arah matahari: menyinari bumi dari kiri atas, di belakang kamera awal
+const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(80), THREE.MathUtils.degToRad(-43));
 const loader = new THREE.TextureLoader();
 function texture(name, color = true) {
   const t = loader.load(`./textures/${name}`);
@@ -91,7 +81,7 @@ const weatherGLSL = `
 const weather = { value: 100 };
 const relief = { value: texture('earth_relief_clouds_4096.jpg', false) };
 relief.value.wrapS = THREE.RepeatWrapping;
-const RELIEF = 0.03; // tinggi gunung, sengaja dilebihkan supaya kelihatan
+const RELIEF = 0.01; // tinggi gunung
 
 // Permukaan bumi: gunung timbul dari data ketinggian, lampu kota di sisi malam
 const tilt = new THREE.Group();
@@ -137,7 +127,7 @@ const earth = new THREE.Mesh(
         float dy = texture2D(relief, vUv + vec2(0.0, e.y), 1.5).r - texture2D(relief, vUv - vec2(0.0, e.y), 1.5).r;
         vec3 east = eastAt(o), north = cross(o, east);
         vec3 slope = east * dx / (12.566 * e.x * cosLat(o)) + north * dy / (6.2832 * e.y);
-        vec3 bumped = normalize(o - slope * lift * 1.5);
+        vec3 bumped = normalize(o - slope * lift * 2.0);
         float shade = max(dot(bumped, vSun), 0.0) * smoothstep(-0.05, 0.12, light);
 
         // Bayangan awan jatuh menjauhi matahari
@@ -164,7 +154,7 @@ earth.rotation.y = -3.75; // mulai dari sekitar Indonesia
 tilt.add(earth);
 
 const clouds = new THREE.Mesh(
-  new THREE.SphereGeometry(1.02, 128, 96),
+  new THREE.SphereGeometry(1.01, 128, 96),
   new THREE.ShaderMaterial({
     uniforms: { relief, weather, lift: { value: 0 }, sun: { value: sun } },
     vertexShader: reliefVertex,
@@ -208,6 +198,54 @@ scene.add(new THREE.Mesh(
     depthWrite: false,
   }),
 ));
+
+// Bulan, sisi yang sama selalu menghadap bumi
+const moonPlane = new THREE.Group();
+const moonOrbit = new THREE.Group();
+moonOrbit.rotation.y = 2.6;
+const moon = new THREE.Mesh(
+  new THREE.SphereGeometry(0.12, 48, 32),
+  new THREE.ShaderMaterial({
+    uniforms: { map: { value: texture('moon_1024.jpg') }, sun: { value: sun } },
+    vertexShader: surfaceVertex,
+    fragmentShader: `
+      uniform sampler2D map; uniform vec3 sun; varying vec2 vUv; varying vec3 vN;
+      void main() {
+        float light = smoothstep(-0.03, 0.9, dot(normalize(vN), sun));
+        gl_FragColor = vec4(texture2D(map, vUv).rgb * (0.02 + 1.7 * light), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }),
+);
+moon.position.x = 2;
+moonOrbit.add(moon);
+moonPlane.add(moonOrbit);
+scene.add(moonPlane);
+
+// Matahari, jauh di arah datangnya cahaya. Bumi dan bulan bisa menutupinya.
+const sunGlow = new THREE.Mesh(
+  new THREE.PlaneGeometry(130, 130),
+  new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vQ; void main() { vQ = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      varying vec2 vQ;
+      void main() {
+        float r = length(vQ), a = atan(vQ.y, vQ.x);
+        float fade = pow(max(1.0 - r, 0.0), 2.0);
+        float core = 1.0 - smoothstep(0.075, 0.09, r);
+        float rays = 0.8 + 0.12 * sin(a * 7.0 + 1.0) + 0.08 * sin(a * 13.0);
+        vec3 c = vec3(1.0, 0.96, 0.86) * core * 1.5;
+        c += vec3(1.0, 0.74, 0.4) * fade * 0.085 / (r + 0.06) * rays;
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  }),
+);
+sunGlow.position.copy(sun).multiplyScalar(120);
+scene.add(sunGlow);
 
 // Kabut nebula tipis di latar
 const sky = new THREE.Mesh(
@@ -314,8 +352,10 @@ function resize() {
   camera.aspect = w / h;
   // Geser bumi ke kanan (desktop) atau ke bawah (HP) supaya teks tetap kebaca
   camera.setViewOffset(w, h, narrow ? 0 : -w * 0.2, narrow ? -h * 0.12 : 0, w, h);
+  // Kemiringan orbit bulan: di HP lebih tegak supaya bulan tidak keluar layar
+  moonPlane.rotation.z = narrow ? -1.1 : -0.5;
   const distance = Math.max(3.9, 3.5 / Math.min(camera.aspect, 1));
-  if (camera.position.lengthSq() === 0) camera.position.set(0, 0.25, 1);
+  if (camera.position.lengthSq() === 0) camera.position.set(0, 0.09, 1);
   camera.position.setLength(Math.min(distance, 8));
   camera.updateProjectionMatrix();
 }
@@ -329,6 +369,7 @@ renderer.setAnimationLoop(() => {
   // Kecepatan putar bumi: 0.04 = satu putaran sekitar 2,5 menit
   earth.rotation.y += dt * 0.04;
   weather.value += dt; // kecepatan cuaca
+  moonOrbit.rotation.y += dt * 0.1; // satu orbit bulan sekitar 1 menit
   if (!calm) {
     time += dt;
     stars.rotation.y += dt * 0.004;
@@ -336,5 +377,6 @@ renderer.setAnimationLoop(() => {
     updateMeteor(dt);
   }
   controls.update();
+  sunGlow.quaternion.copy(camera.quaternion);
   renderer.render(scene, camera);
 });
