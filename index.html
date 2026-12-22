@@ -4,17 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Halo, dunia</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%232f7de1'/%3E%3C/svg%3E">
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #16302b; color: #f3efe2; }
-    main { padding: 24px; max-width: 32rem; }
-    h1 { font-size: 3rem; margin: 0 0 12px; }
-    p { font-size: 1.1rem; line-height: 1.6; margin: 0; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #02040b; color: #eef3ff; font-family: system-ui, sans-serif; }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+    #scene:active { cursor: grabbing; }
+    main { position: fixed; left: 7vw; top: 50%; transform: translateY(-50%); max-width: 26rem; pointer-events: none; }
+    h1 { font-size: clamp(3rem, 7vw, 6rem); line-height: 1; letter-spacing: -.03em; margin: 0 0 20px; }
+    p { font-size: 1.1rem; line-height: 1.6; margin: 0; color: #b9c6e4; }
+    @media (max-width: 760px) {
+      main { left: 24px; right: 24px; top: 9vh; transform: none; }
+      h1 { margin-bottom: 12px; }
+    }
   </style>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
 </head>
 <body>
+  <canvas id="scene" aria-label="Bola dunia 3D yang berputar di luar angkasa" role="img"></canvas>
   <main>
     <h1>Halo, dunia!</h1>
-    <p>Kalau halaman ini kebuka, berarti hosting di GitHub Pages berhasil.</p>
+    <p id="hint">Geser bola dunianya buat lihat dari sisi lain.</p>
   </main>
+  <script type="module" src="./main.js"></script>
 </body>
 </html>
